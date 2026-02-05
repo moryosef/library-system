@@ -1,16 +1,16 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 
 from src import models
 from src.database import get_db
+from src.routers.cards import get_card_repo
 from src.main import app
 
 client = TestClient(app)
 
 
 # --- בדיקה 1: יצירת כרטיס שנכשלת בגלל כפילות ---
-# אנחנו בודקים את הלוגיקה של ה-Router עצמו (ה-if existing_card)
 def test_create_card_duplicate_check():
     # 1. Arrange
     payload = {
@@ -22,17 +22,13 @@ def test_create_card_duplicate_check():
         "expiry_date": "2024-01-01",
     }
 
-    # יצירת מוק ל-Session של ה-DB
-    mock_session = MagicMock()
+    # יצירת מוק ל-Repository
+    mock_repo = MagicMock()
+    # כשהראוטר יבדוק אם קיים, נחזיר אובייקט (כאילו קיים)
+    mock_repo.get_one.return_value = models.Card()
 
-    # כשהראוטר יריץ את השאילתה: db.query(...).filter(...).first()
-    # אנחנו גורמים לו להחזיר אובייקט ריק (ולא None) - כלומר "מצאתי כרטיס קיים"
-    mock_session.query.return_value.filter.return_value.first.return_value = (
-        models.Card()
-    )
-
-    # דריסת התלות: בכל מקום שכתוב Depends(get_db), תשתמש במוק שלנו
-    app.dependency_overrides[get_db] = lambda: mock_session
+    # דריסת התלות של ה-Repo
+    app.dependency_overrides[get_card_repo] = lambda: mock_repo
 
     try:
         # 2. Act
@@ -43,17 +39,29 @@ def test_create_card_duplicate_check():
         assert response.json()["detail"] == "Card with this personal ID already exists"
 
     finally:
-        # חובה לנקות את הדריסה בסוף הטסט כדי לא להשפיע על טסטים אחרים
         app.dependency_overrides = {}
 
 
 # --- בדיקה 2: מחיקת כרטיס בהצלחה ---
-# כאן אנחנו בודקים שהראוטר מחזיר 200 אם ה-Service החזיר True
-# אנחנו משתמשים ב-patch כדי לנטרל את שכבת ה-CRUD
-@patch("src.routers.cards.crud")
-def test_delete_card_success(mock_crud):
+def test_delete_card_success():
     # 1. Arrange
-    # אנחנו אומרים למוק של ה-CRUD: הפונקציה delete_card תחזיר תמיד True
-    mock_crud.delete_card.return_value = True
+    mock_repo = MagicMock()
+    # הפונקציה delete תחזיר True
+    mock_repo.delete.return_value = True
 
-    # עדיין צריך לספק DB כלשהו כי הראוטר דורש אותו בחתימה של הפונקציה
+    # דריסת התלות
+    app.dependency_overrides[get_card_repo] = lambda: mock_repo
+
+    try:
+        # 2. Act
+        response = client.delete("/cards/some-uuid")
+
+        # 3. Assert
+        assert response.status_code == 200
+        assert response.json() == {"detail": "Card deleted successfully"}
+        
+        # וידוא שקראו לפונקציה הנכונה ב-Repo
+        mock_repo.delete.assert_called_once_with(card_uuid="some-uuid")
+
+    finally:
+        app.dependency_overrides = {}
