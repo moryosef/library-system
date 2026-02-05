@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  # --- שירות 1: מסד הנתונים (Postgres) ---
+  db:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: library_db
+    ports:
+      - "5432:5432" # חשיפה החוצה (כדי שתוכלי להתחבר אליו מהמחשב אם תרצי)
+    volumes:
+      - postgres_data:/var/lib/postgresql/data # שמירת הנתונים בדיסק (Volume)
+
+  # --- שירות 2: האפליקציה שלנו ---
+  web:
+    build: . # תבנה את האימג' מה-Dockerfile בתיקייה הזו
+    ports:
+      - "8000:8000" # חשיפה לפורט 8000
+    env_file:
+      - .env # <--- כאן הוא קורא את הקובץ שיצרנו קודם!
+    depends_on:
+      - db # תוודא שה-DB עולה לפני האפליקציה
+
+  pgadmin:
+    image: dpage/pgadmin4
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@admin.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - db
+
+volumes:
+  postgres_data:
